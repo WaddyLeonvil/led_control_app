@@ -38,6 +38,7 @@ dependencies:
     cupertino_icons: ^1.0.8
     flex_color_picker: ^3.6.0
     flutter_colorpicker: ^1.1.0
+    flutter_blue_plus: ^1.33.6
 
 dev_dependencies:
     flutter_test:
