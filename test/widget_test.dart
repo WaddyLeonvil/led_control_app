@@ -52,6 +52,40 @@ void main() {
       );
     });
 
+    test('white command splits brightness between warm and cool', () {
+      expect(
+        MagicHomeProtocol.white(temperature: 0, brightness: 1).sublist(0, 8),
+        [0x31, 0, 0, 0, 0xFF, 0x00, 0x0F, 0x0F],
+      );
+      expect(
+        MagicHomeProtocol.white(temperature: 1, brightness: 1).sublist(4, 6),
+        [0x00, 0xFF],
+      );
+      // Same split the lamp itself makes when asked for both at full.
+      expect(
+        MagicHomeProtocol.white(temperature: 0.5, brightness: 1).sublist(4, 6),
+        [0x80, 0x7F],
+      );
+    });
+
+    test('parses white mode replies from the lamp', () {
+      // Lamp reply after full warm white, then after warm + cool.
+      final warm = MagicHomeProtocol.parseState([
+        0x81, 0x0E, 0x23, 0x61, 0x00, 0x4C, 0x00, //
+        0x00, 0x00, 0xFF, 0x0A, 0x00, 0x0F, 0x77,
+      ])!;
+      expect(warm.isWhiteMode, isTrue);
+      expect(warm.whiteTemperature, 0);
+      expect(warm.whiteBrightness, 1);
+
+      final both = MagicHomeProtocol.parseState([
+        0x81, 0x0E, 0x23, 0x61, 0x00, 0x4C, 0x00, //
+        0x00, 0x00, 0x80, 0x0A, 0x7F, 0x0F, 0x77,
+      ])!;
+      expect(both.whiteTemperature, closeTo(0.5, 0.01));
+      expect(both.whiteBrightness, 1);
+    });
+
     test('parses discovery replies', () {
       final lamp = MagicHomeProtocol.parseDiscoveryReply(
         '192.168.4.42,A1B2C3D4FA57,AK001-ZJ21411',

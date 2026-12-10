@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import 'package:flex_color_picker/flex_color_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../components/hue_saturation_wheel.dart';
 import '../components/info_message.dart';
 import '../components/section_card.dart';
 import '../components/status_chip.dart';
@@ -30,8 +30,14 @@ class _LampPageState extends State<LampPage> {
   String? _error;
 
   bool _isOn = false;
-  Color _pickedColor = Colors.white;
+  double _hue = 0;
+  double _saturation = 0;
   double _brightness = 100;
+  bool _whiteMode = false;
+
+  /// 0 = warm, 1 = cool.
+  double _temperature = 0.5;
+  double _whiteBrightness = 100;
   LampEffect? _effect;
   double _effectSpeed = 50;
 
@@ -72,12 +78,19 @@ class _LampPageState extends State<LampPage> {
     _state = state;
     _isOn = state.isOn;
     _effect = state.effect;
-    if (state.isStaticColor) {
+    if (state.isStaticColor && state.isWhiteMode) {
+      _whiteMode = true;
+      _temperature = state.whiteTemperature;
+      _whiteBrightness =
+          (state.whiteBrightness * 100).clamp(1, 100).roundToDouble();
+    } else if (state.isStaticColor) {
+      _whiteMode = false;
       final hsv = HSVColor.fromColor(
         Color.fromARGB(255, state.red, state.green, state.blue),
       );
-      // Show the hue at full strength and move its strength to the slider.
-      _pickedColor = hsv.withValue(1).toColor();
+      // The wheel holds hue and saturation; the slider holds brightness.
+      _hue = hsv.hue;
+      _saturation = hsv.saturation;
       _brightness = (hsv.value * 100).clamp(1, 100).roundToDouble();
     }
   }
@@ -110,9 +123,11 @@ class _LampPageState extends State<LampPage> {
     _send(MagicHomeProtocol.power(on));
   }
 
+  Color get _outputColor =>
+      HSVColor.fromAHSV(1, _hue, _saturation, _brightness / 100).toColor();
+
   void _sendColor() {
-    final hsv = HSVColor.fromColor(_pickedColor);
-    final color = hsv.withValue(hsv.value * _brightness / 100).toColor();
+    final color = _outputColor;
     _sendLatest(MagicHomeProtocol.color(
       _channel(color.r),
       _channel(color.g),
@@ -120,9 +135,51 @@ class _LampPageState extends State<LampPage> {
     ));
   }
 
-  void _onColorChanged(Color color) {
+  /// Approximate on-screen look of the white LEDs, from about 2700K to 6500K.
+  Color get _whitePreview => Color.lerp(
+        const Color(0xFFFFB46B),
+        const Color(0xFFE6EEFF),
+        _temperature,
+      )!;
+
+  void _sendWhite() {
+    _sendLatest(MagicHomeProtocol.white(
+      temperature: _temperature,
+      brightness: _whiteBrightness / 100,
+    ));
+  }
+
+  void _setWhiteMode(bool white) {
     setState(() {
-      _pickedColor = color;
+      _whiteMode = white;
+      _effect = null;
+      _isOn = true;
+    });
+    white ? _sendWhite() : _sendColor();
+  }
+
+  void _onTemperatureChanged(double value) {
+    setState(() {
+      _temperature = value;
+      _effect = null;
+      _isOn = true;
+    });
+    _sendWhite();
+  }
+
+  void _onWhiteBrightnessChanged(double value) {
+    setState(() {
+      _whiteBrightness = value;
+      _effect = null;
+      _isOn = true;
+    });
+    _sendWhite();
+  }
+
+  void _onWheelChanged(double hue, double saturation) {
+    setState(() {
+      _hue = hue;
+      _saturation = saturation;
       _effect = null;
       _isOn = true;
     });
@@ -178,117 +235,209 @@ class _LampPageState extends State<LampPage> {
           ),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: _refresh,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            if (_error != null) ...[
-              InfoMessage(message: _error!, error: true),
-              const SizedBox(height: 16),
-            ],
-            SectionCard(
-              title: 'Power',
-              subtitle: widget.lamp.ip,
-              trailing: _loading
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : StatusChip(
-                      label: connected ? 'Connected' : 'Offline',
-                      tone: connected ? StatusTone.good : StatusTone.bad,
-                    ),
-              child: SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(_isOn ? 'On' : 'Off'),
-                secondary: Icon(
-                  _isOn ? Icons.lightbulb : Icons.lightbulb_outline,
+      body: SafeArea(
+        child: RefreshIndicator(
+          onRefresh: _refresh,
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (_error != null) ...[
+                InfoMessage(message: _error!, error: true),
+                const SizedBox(height: 16),
+              ],
+              SectionCard(
+                title: 'Power',
+                subtitle: widget.lamp.ip,
+                trailing: _loading
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : StatusChip(
+                        label: connected ? 'Connected' : 'Offline',
+                        tone: connected ? StatusTone.good : StatusTone.bad,
+                      ),
+                child: SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(_isOn ? 'On' : 'Off'),
+                  secondary: Icon(
+                    _isOn ? Icons.lightbulb : Icons.lightbulb_outline,
+                  ),
+                  value: _isOn,
+                  onChanged: _state == null ? null : _setPower,
                 ),
-                value: _isOn,
-                onChanged: _state == null ? null : _setPower,
               ),
-            ),
-            const SizedBox(height: 16),
-            SectionCard(
-              title: 'Color',
-              trailing: ColorIndicator(
-                width: 36,
-                height: 36,
-                borderRadius: 18,
-                color: _effect == null ? _pickedColor : Colors.transparent,
+              const SizedBox(height: 16),
+              SectionCard(
+                title: 'Light',
+                subtitle: _whiteMode
+                    ? 'The white LEDs are much brighter than colors.'
+                    : null,
+                trailing: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: _effect != null
+                        ? Colors.transparent
+                        : _whiteMode
+                            ? _whitePreview
+                            : _outputColor,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                        color: Theme.of(context).colorScheme.outlineVariant),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<bool>(
+                        segments: const [
+                          ButtonSegment(
+                            value: false,
+                            label: Text('Color'),
+                            icon: Icon(Icons.palette_outlined),
+                          ),
+                          ButtonSegment(
+                            value: true,
+                            label: Text('White'),
+                            icon: Icon(Icons.wb_sunny_outlined),
+                          ),
+                        ],
+                        selected: {_whiteMode},
+                        onSelectionChanged: _state == null
+                            ? null
+                            : (selection) => _setWhiteMode(selection.first),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    if (_whiteMode)
+                      _buildWhiteControls(context)
+                    else
+                      HueSaturationWheel(
+                        hue: _hue,
+                        saturation: _saturation,
+                        onChanged: _state == null ? null : _onWheelChanged,
+                      ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Brightness '
+                      '${(_whiteMode ? _whiteBrightness : _brightness).round()}%',
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                    Slider(
+                      min: 1,
+                      max: 100,
+                      value: _whiteMode ? _whiteBrightness : _brightness,
+                      onChanged: _state == null
+                          ? null
+                          : _whiteMode
+                              ? _onWhiteBrightnessChanged
+                              : _onBrightnessChanged,
+                    ),
+                  ],
+                ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ColorPicker(
-                    pickersEnabled: const <ColorPickerType, bool>{
-                      ColorPickerType.primary: false,
-                      ColorPickerType.accent: false,
-                      ColorPickerType.wheel: true,
-                    },
-                    enableShadesSelection: false,
-                    color: _pickedColor,
-                    onColorChanged:
-                        _state == null ? (_) {} : _onColorChanged,
-                    padding: EdgeInsets.zero,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Brightness ${_brightness.round()}%',
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                  Slider(
-                    min: 1,
-                    max: 100,
-                    value: _brightness,
-                    onChanged: _state == null ? null : _onBrightnessChanged,
-                  ),
-                ],
+              const SizedBox(height: 16),
+              SectionCard(
+                title: 'Effects',
+                subtitle: 'Built-in light shows.',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    DropdownButtonFormField<LampEffect>(
+                      value: _effect,
+                      hint: const Text('Choose an effect'),
+                      isExpanded: true,
+                      items: [
+                        for (final effect in LampEffect.values)
+                          DropdownMenuItem(
+                            value: effect,
+                            child: Text(effect.label),
+                          ),
+                      ],
+                      onChanged: _state == null
+                          ? null
+                          : (effect) {
+                              if (effect != null) _playEffect(effect);
+                            },
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Speed ${_effectSpeed.round()}%',
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                    Slider(
+                      min: 0,
+                      max: 100,
+                      value: _effectSpeed,
+                      onChanged: _state == null ? null : _onSpeedChanged,
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 16),
-            SectionCard(
-              title: 'Effects',
-              subtitle: 'Built-in light shows.',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  DropdownButtonFormField<LampEffect>(
-                    value: _effect,
-                    hint: const Text('Choose an effect'),
-                    isExpanded: true,
-                    items: [
-                      for (final effect in LampEffect.values)
-                        DropdownMenuItem(
-                          value: effect,
-                          child: Text(effect.label),
-                        ),
-                    ],
-                    onChanged: _state == null
-                        ? null
-                        : (effect) {
-                            if (effect != null) _playEffect(effect);
-                          },
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Speed ${_effectSpeed.round()}%',
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                  Slider(
-                    min: 0,
-                    max: 100,
-                    value: _effectSpeed,
-                    onChanged: _state == null ? null : _onSpeedChanged,
-                  ),
-                ],
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
+    );
+  }
+
+  Widget _buildWhiteControls(BuildContext context) {
+    final enabled = _state != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Temperature',
+          style: Theme.of(context).textTheme.bodyMedium,
+        ),
+        const SizedBox(height: 8),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Container(
+            height: 10,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(5),
+              gradient: const LinearGradient(
+                colors: [
+                  Color(0xFFFFB46B),
+                  Color(0xFFFFF4E5),
+                  Color(0xFFE6EEFF)
+                ],
+              ),
+              border: Border.all(
+                  color: Theme.of(context).colorScheme.outlineVariant),
+            ),
+          ),
+        ),
+        Slider(
+          min: 0,
+          max: 1,
+          value: _temperature,
+          onChanged: enabled ? _onTemperatureChanged : null,
+        ),
+        Row(
+          children: [
+            for (final (label, value) in const [
+              ('Warm', 0.0),
+              ('Neutral', 0.5),
+              ('Cool', 1.0),
+            ]) ...[
+              if (value > 0) const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed:
+                      enabled ? () => _onTemperatureChanged(value) : null,
+                  child: Text(label),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ],
     );
   }
 }

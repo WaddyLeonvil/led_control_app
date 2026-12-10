@@ -12,10 +12,9 @@ class InfoMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = error ? const Color(0xFF8E1D24) : const Color(0xFF214C9B);
-    final background = error
-        ? const Color(0xFFF8D7DA)
-        : const Color(0xFFDCE8FF);
+    final scheme = Theme.of(context).colorScheme;
+    final color = error ? scheme.onErrorContainer : scheme.onPrimaryContainer;
+    final background = error ? scheme.errorContainer : scheme.primaryContainer;
 
     return Container(
       width: double.infinity,

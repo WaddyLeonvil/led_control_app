@@ -40,6 +40,7 @@ class LampState {
     required this.coolWhite,
     required this.model,
     required this.version,
+    this.colorMode = MagicHomeProtocol.rgbColorMode,
   });
 
   final bool isOn;
@@ -54,6 +55,20 @@ class LampState {
   final int coolWhite;
   final int model;
   final int version;
+
+  /// Which LEDs are lit: 0xF0 for the RGB LEDs, 0x0F for the white LEDs.
+  final int colorMode;
+
+  bool get isWhiteMode => colorMode == MagicHomeProtocol.whiteColorMode;
+
+  /// White LED output as a fraction of the lamp's maximum (0-1).
+  double get whiteBrightness => ((warmWhite + coolWhite) / 255).clamp(0, 1);
+
+  /// 0 = fully warm, 1 = fully cool.
+  double get whiteTemperature {
+    final total = warmWhite + coolWhite;
+    return total == 0 ? 0.5 : coolWhite / total;
+  }
 
   bool get isStaticColor => mode == MagicHomeProtocol.staticColorMode;
 
@@ -101,6 +116,8 @@ class MagicHomeProtocol {
   MagicHomeProtocol._();
 
   static const int staticColorMode = 0x61;
+  static const int rgbColorMode = 0xF0;
+  static const int whiteColorMode = 0x0F;
   static const int _stateHeader = 0x81;
   static const int _stateLength = 14;
   static const int _powerOn = 0x23;
@@ -124,9 +141,31 @@ class MagicHomeProtocol {
         _byte(blue),
         0x00,
         0x00,
-        0xF0,
+        rgbColorMode,
         0x0F,
       ]);
+
+  /// Lights only the white LEDs. [temperature] runs from 0 (warm) to 1
+  /// (cool) and [brightness] from 0 to 1. The lamp caps warm + cool at 255,
+  /// so the two channels share that budget.
+  static List<int> white({
+    required double temperature,
+    required double brightness,
+  }) {
+    final total = 255 * brightness.clamp(0.0, 1.0);
+    final warm = (total * (1 - temperature.clamp(0.0, 1.0))).round();
+    final cool = total.round() - warm;
+    return withChecksum([
+      0x31,
+      0x00,
+      0x00,
+      0x00,
+      _byte(warm),
+      _byte(cool),
+      whiteColorMode,
+      0x0F,
+    ]);
+  }
 
   /// Built-in effect. [speedPercent] is 0 (slowest) to 100 (fastest); the
   /// lamp itself takes a delay from 0x1F (slow) down to 0x01 (fast).
@@ -158,6 +197,7 @@ class MagicHomeProtocol {
         warmWhite: frame[9],
         version: frame[10],
         coolWhite: frame[11],
+        colorMode: frame[12],
       );
     }
     return null;

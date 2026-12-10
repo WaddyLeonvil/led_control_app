@@ -12,11 +12,23 @@ class StatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = switch (tone) {
-      StatusTone.good => const (Color(0xFFD7F3E8), Color(0xFF116B4E)),
-      StatusTone.warn => const (Color(0xFFFFE8B8), Color(0xFF8F5D00)),
-      StatusTone.bad => const (Color(0xFFF8D7DA), Color(0xFF8E1D24)),
-      StatusTone.neutral => const (Color(0xFFDCE6F9), Color(0xFF34507E)),
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    // (background, text) for each tone.
+    final colors = switch ((tone, dark)) {
+      (StatusTone.good, false) => const (Color(0xFFD7F3E8), Color(0xFF116B4E)),
+      (StatusTone.warn, false) => const (Color(0xFFFFE8B8), Color(0xFF8F5D00)),
+      (StatusTone.bad, false) => const (Color(0xFFF8D7DA), Color(0xFF8E1D24)),
+      (StatusTone.neutral, false) => const (
+          Color(0xFFDCE6F9),
+          Color(0xFF34507E)
+        ),
+      (StatusTone.good, true) => const (Color(0xFF12382B), Color(0xFF7FE0B8)),
+      (StatusTone.warn, true) => const (Color(0xFF3A2C0B), Color(0xFFFFD27A)),
+      (StatusTone.bad, true) => const (Color(0xFF3F1A1E), Color(0xFFFFA3AB)),
+      (StatusTone.neutral, true) => const (
+          Color(0xFF1C2A45),
+          Color(0xFFA9C1EE)
+        ),
     };
 
     return Container(
